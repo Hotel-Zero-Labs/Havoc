@@ -87,15 +87,16 @@ void GraphWidget::GraphNodeRemove( SessionItem Session )
     {
         if ( Session.Name.compare( NodeList[ i ]->Name ) == 0 )
         {
-            GraphScene->removeItem( NodeList[ i ]->Node->NodeEdge );
-            GraphScene->removeItem( NodeList[ i ]->Node );
+            /* keep the node before the erase. reading NodeList[i] after
+             * it removed either grabs the next member or runs past the
+             * end when this was the last one */
+            auto Node = NodeList[ i ]->Node;
+
+            GraphScene->removeItem( Node->NodeEdge );
+            GraphScene->removeItem( Node );
 
             NodeList.erase( NodeList.begin() + i );
-            MainNode->Node->removeChild( NodeList[ i ]->Node );
-
-            /* delete NodeList[ i ]->Node->NodeEdge;
-            delete NodeList[ i ]->Node;
-            delete NodeList[ i ]; */
+            MainNode->Node->removeChild( Node );
 
             return;
         }
