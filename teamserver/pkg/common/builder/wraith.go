@@ -411,8 +411,11 @@ func WraithExtractBlob(Image []byte) ([]byte, error) {
 		return -1
 	}
 
-	ImportRva := binary.LittleEndian.Uint32(Image[DataDir : DataDir+4])
-	ImportSize := binary.LittleEndian.Uint32(Image[DataDir+4 : DataDir+8])
+	// data directory slot 1 is the import directory. slot 0 is the export
+	// one and older binutils fill that with the entry symbol when linking
+	// with -e, so reading the wrong slot looks like a phantom import
+	ImportRva := binary.LittleEndian.Uint32(Image[DataDir+8 : DataDir+12])
+	ImportSize := binary.LittleEndian.Uint32(Image[DataDir+12 : DataDir+16])
 	if ImportRva != 0 && ImportSize != 0 {
 		ImportOff := rvaToOffset(ImportRva)
 		if ImportOff < 0 || ImportOff+20 > int64(len(Image)) {

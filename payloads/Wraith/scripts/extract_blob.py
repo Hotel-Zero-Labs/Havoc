@@ -94,7 +94,10 @@ def main():
         if len(dead_ptrs) > 8:
             fail("more than 8 leftover dir64s - that is not just linker metadata")
 
-    import_rva, import_sz = struct.unpack("<II", data[dd:dd + 8])
+    # data directory slot 1 is the import directory. slot 0 is the export
+    # one and older binutils fill that with the entry symbol when linking
+    # with -e, so reading the wrong slot looks like a phantom import
+    import_rva, import_sz = struct.unpack("<II", data[dd + 8:dd + 16])
     if import_rva and import_sz:
         # a set import directory is fine as long as the descriptor table
         # is the empty one the linker synthesizes. the blob never
