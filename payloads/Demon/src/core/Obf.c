@@ -756,6 +756,11 @@ VOID SleepObf(
 
         /* default */
         DEFAULT: case SLEEPOBF_NO_OBF: {}; default: {
+
+        // Demon tries to spoof the WaitForSingleObjectEx API call even though no obfuscation has been choosen. The spoofing variant here is not CET compliant and makes CET enabled processes crash. 
+        // Additionaly it interefereces with ViperV stack spoofing capabilities which are CET compliant.
+        // Instead we just use the raw API and let the ChimeraVM do the job.
+            /*
             SpoofFunc(
                 Instance->Modules.Kernel32,
                 IMAGE_SIZE( Instance->Modules.Kernel32 ),
@@ -763,7 +768,10 @@ VOID SleepObf(
                 NtCurrentProcess(),
                 C_PTR( TimeOut ),
                 FALSE
-            );
+            );*/
+            Instance->Win32.WaitForSingleObjectEx( NtCurrentProcess(), C_PTR( TimeOut ), FALSE );
+            break;
+
         }
     }
 
