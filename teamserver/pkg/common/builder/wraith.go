@@ -1,8 +1,13 @@
 package builder
 
 import (
+	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"os"
+	"path"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -38,6 +43,16 @@ func NewWraithBuilder(config BuilderConfig) *Builder {
 	builder.compilerOptions.Main.Dll = "src/main/MainDll.c"
 	builder.compilerOptions.Main.Exe = ""
 	builder.compilerOptions.Main.Svc = ""
+
+	// the flat pic build wants no -fPIC. on x64 pe the default codegen is
+	// fully rip relative already and -fPIC only adds .refptr indirection
+	// slots that would need base relocations at load time. jump tables
+	// are absolute too so they go as well
+	for i := range builder.compilerOptions.CFlags {
+		builder.compilerOptions.CFlags[i] = strings.Replace(
+			builder.compilerOptions.CFlags[i], "-fPIC", "-fno-jump-tables", 1,
+		)
+	}
 
 	return builder
 }
@@ -237,4 +252,199 @@ func (b *Builder) WraithPatchConfig() ([]byte, error) {
 	}
 
 	return WraithConfig.Buffer(), nil
+}
+
+// WraithBuildRaw compiles the flat position independent blob.
+//
+// one gcc invocation compiles the agent sources plus the entry stub and
+// links a minimal pe container. the container is only a transport for the
+// code: the extraction below flattens the initialized sections into one
+// contiguous blob with the entry stub at offset zero.
+//
+// the extraction is strict on purpose: any base relocation or import
+// directory means something baked a fixed address into the image and the
+// blob would crash anywhere except at the link base. that is a build
+// failure, not a warning.
+func (b *Builder) WraithBuildRaw() bool {
+	var (
+		CompileCommand string
+		OutputPath     string
+	)
+
+	OutputPath = b.CompileDir + "wraith_pic.exe"
+
+	// add compiler
+	if b.config.Arch == ARCHITECTURE_X64 {
+		CompileCommand += "\"" + b.compilerOptions.Config.Compiler64 + "\" "
+	} else {
+		CompileCommand += "\"" + b.compilerOptions.Config.Compiler86 + "\" "
+	}
+
+	// agent sources. the dll entry and the exe/service mains stay out
+	for _, dir := range []string{"src/core", "src/crypt"} {
+		files, err := os.ReadDir(b.sourcePath + "/" + dir)
+		if err != nil {
+			logger.Error(err)
+			return false
+		}
+
+		for _, f := range files {
+			if path.Ext(f.Name()) == ".c" {
+				CompileCommand += dir + "/" + f.Name() + " "
+			}
+		}
+	}
+
+	// the flat entry stub + the agent main
+	CompileCommand += "src/asm/Entry.s src/Wraith.c "
+
+	// include directories
+	for _, dir := range b.compilerOptions.IncludeDirs {
+		CompileCommand += "-I" + dir + " "
+	}
+
+	// cflags
+	CompileCommand += strings.Join(b.compilerOptions.CFlags, " ")
+
+	// defines
+	CompileCommand += " -D" + "TRANSPORT_HTTP"
+
+	for _, define := range b.compilerOptions.Defines {
+		CompileCommand += " -D" + define + " "
+	}
+
+	// the flat link. everything lands in one image, no crt, no imports
+	CompileCommand += " -nostdlib -mwindows -Wl,--no-seh,--enable-stdcall-fixup,--gc-sections,--disable-runtime-pseudo-reloc -e WraithPicEntry -o " + OutputPath
+
+	if !b.silent {
+		b.SendConsoleMessage("Info", "compiling flat pic image")
+	}
+
+	if !b.CompileCmd(CompileCommand) {
+		return false
+	}
+
+	Image, err := os.ReadFile(OutputPath)
+	if err != nil {
+		logger.Error("couldn't read the pic image: " + err.Error())
+		return false
+	}
+
+	Blob, err := WraithExtractBlob(Image)
+	if err != nil {
+		if !b.silent {
+			b.SendConsoleMessage("Error", "pic extraction failed: "+err.Error())
+		}
+		return false
+	}
+
+	if !b.silent {
+		b.SendConsoleMessage("Info", fmt.Sprintf("flat pic payload [%v bytes]", len(Blob)))
+	}
+
+	b.preBytes = Blob
+
+	os.Remove(OutputPath)
+
+	return true
+}
+
+// WraithExtractBlob flattens the linked pe image into the raw blob.
+// all initialized sections get concatenated in virtual address order
+// with the first section at offset zero. the entry stub is placed first
+// by the .text$0000 section name so the entry point sits at offset zero.
+func WraithExtractBlob(Image []byte) ([]byte, error) {
+	var (
+		Sections [][6]any
+	)
+
+	if len(Image) < 0x40 || Image[0] != 'M' || Image[1] != 'Z' {
+		return nil, errors.New("not a pe image")
+	}
+
+	Lfanew := binary.LittleEndian.Uint32(Image[0x3C:0x40])
+	if Lfanew+24 > uint32(len(Image)) || string(Image[Lfanew:Lfanew+4]) != "PE\x00\x00" {
+		return nil, errors.New("no pe signature")
+	}
+
+	OptHeader := Lfanew + 24
+	if binary.LittleEndian.Uint16(Image[OptHeader:OptHeader+2]) != 0x20B {
+		return nil, errors.New("not a pe32+ image")
+	}
+
+	EntryRva := binary.LittleEndian.Uint32(Image[OptHeader+16 : OptHeader+20])
+	DataDir := OptHeader + 112
+
+	ImportRva := binary.LittleEndian.Uint32(Image[DataDir : DataDir+4])
+	ImportSize := binary.LittleEndian.Uint32(Image[DataDir+4 : DataDir+8])
+	if ImportRva != 0 && ImportSize != 0 {
+		return nil, errors.New("the image has an import directory")
+	}
+
+	RelocRva := binary.LittleEndian.Uint32(Image[DataDir+8*5 : DataDir+8*5+4])
+	RelocSize := binary.LittleEndian.Uint32(Image[DataDir+8*5+4 : DataDir+8*5+8])
+	if RelocRva != 0 && RelocSize != 0 {
+		return nil, errors.New("the image has base relocations. it is not position independent")
+	}
+
+	NumberOfSections := binary.LittleEndian.Uint16(Image[Lfanew+6 : Lfanew+8])
+	SizeOfOptional := binary.LittleEndian.Uint16(Image[Lfanew+20 : Lfanew+22])
+	SectionTable := OptHeader + uint32(SizeOfOptional)
+
+	for i := uint16(0); i < NumberOfSections; i++ {
+		Section := Image[SectionTable+40*uint32(i) : SectionTable+40*(uint32(i)+1)]
+
+		Name := string(bytes.TrimRight(Section[0:8], "\x00"))
+		VirtualSize := binary.LittleEndian.Uint32(Section[8:12])
+		VirtualAddress := binary.LittleEndian.Uint32(Section[12:16])
+		RawSize := binary.LittleEndian.Uint32(Section[16:20])
+		PointerToRaw := binary.LittleEndian.Uint32(Section[20:24])
+
+		Sections = append(Sections, [6]any{Name, VirtualAddress, VirtualSize, RawSize, PointerToRaw, Section})
+	}
+
+	// link time only sections never make it into the blob
+	Skip := map[string]bool{
+		".reloc": true, ".idata": true, ".edata": true,
+		".pdata": true, ".xdata": true, ".rsrc": true, ".debug": true,
+	}
+
+	var Keep [][6]any
+	for _, Section := range Sections {
+		Name := Section[0].(string)
+		RawSize := Section[3].(uint32)
+		if !Skip[Name] && RawSize > 0 {
+			Keep = append(Keep, Section)
+		}
+	}
+
+	if len(Keep) == 0 {
+		return nil, errors.New("nothing to extract")
+	}
+
+	// lowest virtual address first
+	sort.Slice(Keep, func(i, j int) bool {
+		return Keep[i][1].(uint32) < Keep[j][1].(uint32)
+	})
+
+	FirstVa := Keep[0][1].(uint32)
+	if EntryRva != FirstVa {
+		return nil, errors.New("the entry point is not at the start of the blob")
+	}
+
+	var Blob []byte
+	Current := FirstVa
+
+	for _, Section := range Keep {
+		VirtualAddress := Section[1].(uint32)
+		RawSize := Section[3].(uint32)
+		PointerToRaw := Section[4].(uint32)
+
+		// pad the gap so the rvas line up inside the blob
+		Blob = append(Blob, make([]byte, VirtualAddress-Current)...)
+		Blob = append(Blob, Image[PointerToRaw:PointerToRaw+RawSize]...)
+		Current = VirtualAddress + RawSize
+	}
+
+	return Blob, nil
 }

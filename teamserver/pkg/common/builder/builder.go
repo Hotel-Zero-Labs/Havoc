@@ -393,6 +393,12 @@ func (b *Builder) Build() bool {
 	case FILETYPE_WINDOWS_RAW_BINARY:
 		logger.Debug("Compile dll and prepend shellcode to it.")
 
+		if b.payloadName == "wraith" {
+			// the wraith raw format is a flat position independent blob,
+			// not a loader stub + dll. compiled and extracted in one go
+			return b.WraithBuildRaw()
+		}
+
 		DllPayload := b.newPayloadBuilder(b.compilerOptions.Config)
 		DllPayload.SetSilent(true)
 		DllPayload.ClientId = b.ClientId
