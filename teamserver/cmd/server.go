@@ -22,7 +22,9 @@ var CobraServer = &cobra.Command{
 		var (
 			DirPath, _  = os.Getwd()
 			ServerTimer = time.Now()
-			LogrPath    = "data/loot/" + ServerTimer.Format("2006.01.02._15:04:05")
+			/* no colons. they are not valid in a windows path and the
+			 * teamserver is supposed to run there too */
+			LogrPath    = "data/loot/" + ServerTimer.Format("2006.01.02._15-04-05")
 			Server      *server.Teamserver
 		)
 
