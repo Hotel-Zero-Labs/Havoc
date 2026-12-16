@@ -138,18 +138,21 @@ typedef struct _INSTANCE
         PVOID  WinHttp;
     } Modules;
 
+    /* the command table. see Command.h for why this is not a static */
+    COMMAND_ENTRY Commands[ WRAITH_COMMAND_MAX ];
+
 } INSTANCE, *PINSTANCE;
 
-/* the instance pointer is reached through a getter on purpose. a plain
+/* the instance pointer is reached through the teb on purpose. a plain
  * extern makes mingw route every access through a .refptr slot which
- * needs a base relocation at load time. that kills the flat pic build
- * where nothing applies relocations */
-PINSTANCE WraithInstanceGet( VOID );
-
-#define Instance ( WraithInstanceGet() )
+ * needs a base relocation at load time, and a static parked in the
+ * image would need a writable image which a module stomp can not give
+ * us. ArbitraryUserPointer is documented application storage, thread
+ * private, and the agent only ever runs on its own thread */
+#define Instance ( *( ( PINSTANCE * ) ( ( PBYTE ) NtCurrentTeb() + 0x28 ) ) )
 
 /* core */
-VOID WraithMain( PVOID ModuleInst, UINT64 DataOffset, UINT64 DataLength );
+VOID WraithMain( PVOID ModuleInst, PVOID Reserved );
 VOID WraithInit( PVOID ModuleInst );
 VOID WraithMetaData( PPACKAGE* MetaData, BOOL Header );
 VOID WraithRoutine( );

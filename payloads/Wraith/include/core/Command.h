@@ -20,6 +20,10 @@ typedef struct _COMMAND_ENTRY {
     VOID ( *Function ) ( PPARSER Parser );
 } COMMAND_ENTRY, *PCOMMAND_ENTRY;
 
+/* the table lives in the heap instance. a static one would force a
+ * writable image which a module stomp can not provide */
+#define WRAITH_COMMAND_MAX 16
+
 VOID CommandDispatcher( VOID );
 
 VOID CommandsInit( VOID );

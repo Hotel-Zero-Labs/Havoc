@@ -29,15 +29,14 @@ themselves - the whole agent is a few hundred lines of C.
 
 - **Windows Shellcode (the default)**: a flat position independent blob.
   No loader stub, no pe headers, no relocations, one contiguous region
-  with the entry at offset zero. Map it read + execute and start a thread
-  at its base - that is all it needs. The few writes the init does into
-  the image itself (the instance pointer and the command table) sit in
-  the data span the extractor bakes into the entry stub: the agent turns
-  those pages readwrite via a peb resolved VirtualProtect, runs its init
-  and restores the original protection. No page holding code ever gets a
-  writable protection, and nothing stays writable after init. A loader
-  that only gives read + execute works, one that hands over rwx works
-  too. `make` builds it.
+  with the entry at offset zero. The agent never writes into its own
+  image - the instance lives on the heap and is parked in the teb of
+  its thread, the command table sits inside the instance - so whatever
+  protection the loader hands over stays untouched for the whole run.
+  That is what makes it work inside a module stomp: the pages around
+  the blob keep hosting live host code and nothing ever flips them.
+  Map it read + execute (or rwx for lazy loaders) and start a thread at
+  its base. `make` builds it.
 - **Windows Dll / sRDI `.bin`**: the dll format for LoadLibrary use, or
   the kaynldr stub + dll layout via `make srdi` for flows that expect a
   demon style `.bin`.
@@ -81,8 +80,8 @@ Adding a capability is three small steps:
    Answer with `PackageAddX` calls and `PackageTransmit`.
 3. Register it in `CommandsInit` in `src/core/Command.c`:
 
-       WraithCommands[ i ].ID       = DEMON_COMMAND_JOB;
-       WraithCommands[ i ].Function = CommandJob;
+       Instance->Commands[ i ].ID       = DEMON_COMMAND_JOB;
+       Instance->Commands[ i ].Function = CommandJob;
        i++;
 
    The table gets filled at runtime. A static initializer would bake

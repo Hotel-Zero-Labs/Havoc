@@ -141,28 +141,6 @@ def main():
                     blob[boff:boff + 8] = b"\x00" * 8
                 break
 
-    # the agent flips the writable span of the image to readwrite for its
-    # init and puts it back afterwards, which keeps the blob working on
-    # read + execute only mappings. bake the span into the entry stub by
-    # replacing the two marker quad words it carries
-    data_first, data_end = 0, 0
-    for name, va, vsz, rsz, praw, chars in keep:
-        if not chars & 0x80000000:
-            continue
-        end = va + max(vsz, rsz)
-        data_first = va if data_first == 0 or va < data_first else data_first
-        data_end = max(data_end, end)
-
-    def patch(magic, value):
-        needle = struct.pack("<Q", magic)
-        at = blob.find(needle)
-        if at < 0 or blob.find(needle, at + 1) >= 0:
-            fail("the entry stub markers are missing or duplicated")
-        blob[at:at + 8] = struct.pack("<Q", value)
-
-    patch(0xdeadc0de00000ff1, (data_first - first_va) if data_first else 0)
-    patch(0xdeadc0de00000ff2, (data_end - data_first) if data_first else 0)
-
     open(blob_path, "wb").write(bytes(blob))
     print("[extract] blob: %d bytes, entry at offset 0" % len(blob))
     for name, va, vsz, rsz, praw, chars in keep:

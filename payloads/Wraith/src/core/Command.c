@@ -5,29 +5,28 @@
  *  matching the command id. every id that is not in here gets skipped
  *  which is exactly what we want: the wraith has no capabilities.
  *
- *  filled at runtime by CommandsInit. a static initializer would bake
- *  absolute function pointers into the image which kills the flat pic
- *  build.
+ *  filled at runtime by CommandsInit into the heap instance. a static
+ *  initializer would bake absolute function pointers into the image
+ *  which kills the flat pic build, and a static table would need a
+ *  writable image which a module stomp can not give us.
  *
  *  to add one: implement the handler, give it an id that the teamserver
  *  knows (see pkg/agent/commands.go) and register it in CommandsInit.
  */
-SEC_DATA COMMAND_ENTRY WraithCommands[ 16 ] = { 0 };
-
 VOID CommandsInit( VOID )
 {
     UINT32 i = 0;
 
-    WraithCommands[ i ].ID       = DEMON_COMMAND_CHECKIN;
-    WraithCommands[ i ].Function = CommandCheckin;
+    Instance->Commands[ i ].ID       = DEMON_COMMAND_CHECKIN;
+    Instance->Commands[ i ].Function = CommandCheckin;
     i++;
 
-    WraithCommands[ i ].ID       = DEMON_COMMAND_SLEEP;
-    WraithCommands[ i ].Function = CommandSleep;
+    Instance->Commands[ i ].ID       = DEMON_COMMAND_SLEEP;
+    Instance->Commands[ i ].Function = CommandSleep;
     i++;
 
-    WraithCommands[ i ].ID       = DEMON_EXIT;
-    WraithCommands[ i ].Function = CommandExit;
+    Instance->Commands[ i ].ID       = DEMON_EXIT;
+    Instance->Commands[ i ].Function = CommandExit;
     i++;
 
     /* the rest stays zero. the NULL function is the end marker */
@@ -86,12 +85,12 @@ VOID CommandDispatcher( VOID )
                     }
 
                     for ( UINT32 i = 0 ;; i++ ) {
-                        if ( WraithCommands[ i ].Function == NULL ) {
+                        if ( Instance->Commands[ i ].Function == NULL ) {
                             break;
                         }
 
-                        if ( WraithCommands[ i ].ID == CommandID ) {
-                            WraithCommands[ i ].Function( &TaskParser );
+                        if ( Instance->Commands[ i ].ID == CommandID ) {
+                            Instance->Commands[ i ].Function( &TaskParser );
                             break;
                         }
                     }

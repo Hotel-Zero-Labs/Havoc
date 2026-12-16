@@ -486,59 +486,5 @@ func WraithExtractBlob(Image []byte) ([]byte, error) {
 		Current = Section.VirtualAddress + Section.RawSize
 	}
 
-	// the agent turns the writable span of the image readwrite for its
-	// init and puts it back afterwards, which keeps the blob working on
-	// read + execute only mappings. the span gets baked into the entry
-	// stub by replacing the two marker quad words it carries
-	var (
-		DataFirst uint32
-		DataEnd   uint32
-	)
-
-	for _, Section := range Keep {
-		if Section.Characteristics&0x80000000 == 0 {
-			continue
-		}
-
-		End := Section.VirtualAddress + Section.VirtualSize
-		if End < Section.VirtualAddress+Section.RawSize {
-			End = Section.VirtualAddress + Section.RawSize
-		}
-
-		if DataFirst == 0 || Section.VirtualAddress < DataFirst {
-			DataFirst = Section.VirtualAddress
-		}
-		if End > DataEnd {
-			DataEnd = End
-		}
-	}
-
-	Patch := func(Magic uint64, Value uint64) error {
-		Needle := make([]byte, 8)
-		binary.LittleEndian.PutUint64(Needle, Magic)
-
-		At := bytes.Index(Blob, Needle)
-		if At < 0 || bytes.Contains(Blob[At+1:], Needle) {
-			return errors.New("the entry stub markers are missing or duplicated")
-		}
-
-		binary.LittleEndian.PutUint64(Blob[At:At+8], Value)
-		return nil
-	}
-
-	DataOffset := uint64(0)
-	DataLength := uint64(0)
-	if DataFirst != 0 {
-		DataOffset = uint64(DataFirst - FirstVa)
-		DataLength = uint64(DataEnd - DataFirst)
-	}
-
-	if err := Patch(0xdeadc0de00000ff1, DataOffset); err != nil {
-		return nil, err
-	}
-	if err := Patch(0xdeadc0de00000ff2, DataLength); err != nil {
-		return nil, err
-	}
-
 	return Blob, nil
 }
