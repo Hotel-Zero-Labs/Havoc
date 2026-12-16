@@ -7,7 +7,10 @@ export TMP
 export TEMP
 
 CC        ?= x86_64-w64-mingw32-gcc
-CFLAGS    ?= -c -Os -fno-asynchronous-unwind-tables -masm=intel -fno-ident -fpack-struct=8 -falign-functions=1 -s -ffunction-sections -fdata-sections -falign-jumps=1 -w -falign-labels=1 -fPIC -Iinclude -DTRANSPORT_HTTP -DSHELLCODE -DCONFIG_BYTES={0x00} -DCONFIG_SIZE=1024
+# no -fPIC on purpose: on x64 pe the default codegen is already fully
+# rip relative and -fPIC only adds .refptr indirection slots for the
+# globals which would need base relocations at load time
+CFLAGS    ?= -c -Os -fno-asynchronous-unwind-tables -masm=intel -fno-ident -fpack-struct=8 -falign-functions=1 -s -ffunction-sections -fdata-sections -falign-jumps=1 -w -falign-labels=1 -fno-jump-tables -Iinclude -DTRANSPORT_HTTP -DSHELLCODE -DCONFIG_BYTES={0x00} -DCONFIG_SIZE=1024
 LDFLAGS   ?= -shared -e DllMain -Os -fno-asynchronous-unwind-tables -masm=intel -fno-ident -fpack-struct=8 -falign-functions=1 -s -ffunction-sections -fdata-sections -falign-jumps=1 -w -falign-labels=1 -fPIC -nostdlib -mwindows -Wl,-s,--no-seh,--enable-stdcall-fixup,--gc-sections
 
 CORE = src/core/Win32.c      \
@@ -29,7 +32,9 @@ OBJS = Build/Win32.o   \
        Build/Wraith.o  \
        Build/MainDll.o
 
-all: Build/wraith.x64.bin
+# the flat position independent blob. no loader stub, no pe parse at
+# runtime, one contiguous region. the entry stub lands at offset zero
+all: Build/wraith.x64.pic.bin
 
 Build:
 	mkdir -p Build
@@ -45,6 +50,23 @@ Build/%.o: src/main/%.c | Build
 
 Build/Wraith.o: src/Wraith.c | Build
 	$(CC) $(CFLAGS) $< -o $@
+
+Build/Entry.o: src/asm/Entry.s | Build
+	$(CC) -c $< -o $@
+
+Build/wraith.x64.pic.exe: $(OBJS) Build/Entry.o | Build
+	$(CC) -nostdlib -mwindows -Os -fno-asynchronous-unwind-tables -fno-ident -fpack-struct=8 -falign-functions=1 -s -fno-jump-tables -w -Wl,--no-seh,--enable-stdcall-fixup,--gc-sections,--disable-runtime-pseudo-reloc -e WraithPicEntry Build/Entry.o $(filter-out Build/MainDll.o,$(OBJS)) -o $@
+	# the audit gate. an absolute relocation here means something baked a
+	# fixed address into the image and the blob would crash everywhere
+	# except at the link base
+	objdump -r $(filter-out Build/MainDll.o,$(OBJS)) Build/Entry.o | grep -E "R_X86_64_(64|32)" && { echo "absolute relocations - not pic"; exit 1; } || true
+
+Build/wraith.x64.pic.bin: Build/wraith.x64.pic.exe | Build
+	py -3.12 scripts/extract_blob.py $< $@
+
+# the srdi variant: kaynldr stub + dll. for flows that expect a demon
+# style .bin
+srdi: Build/wraith.x64.bin
 
 Build/wraith.x64.dll: $(OBJS) | Build
 	$(CC) $(LDFLAGS) $(OBJS) -o $@

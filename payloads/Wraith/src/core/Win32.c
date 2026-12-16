@@ -75,7 +75,9 @@ PVOID LdrModulePeb(
 }
 
 /*!
- *  walk the export table of a module and resolve a function by hash
+ *  walk the export table of a module and resolve a function by hash.
+ *  instance free on purpose. this gets called before the instance is
+ *  up and from the dll entry
  */
 PVOID LdrFunctionAddr(
     IN PVOID Module,
@@ -110,15 +112,23 @@ PVOID LdrFunctionAddr(
             FunctionAddr = C_PTR( B_PTR( Module ) + AddrOfFunctions[ AddrOfOrdinals[ i ] ] );
 
             /* forwarders point back into the export directory. resolve them
-             * through LdrGetProcedureAddress like the loader would */
+             * through LdrGetProcedureAddress like the loader would. resolved
+             * straight from ntdll since the instance might not exist yet */
             if ( ( ULONG_PTR ) FunctionAddr >= ( ULONG_PTR ) ExpDirectory &&
                  ( ULONG_PTR ) FunctionAddr <  ( ULONG_PTR ) ExpDirectory + ExpDirectorySize )
             {
+                NTSTATUS ( NTAPI *LdrGetProcAddr ) ( PVOID, PANSI_STRING, ULONG, PVOID* ) = NULL;
+                PVOID    Ntdll = LdrModulePeb( H_MODULE_NTDLL );
+
+                if ( Ntdll ) {
+                    LdrGetProcAddr = LdrFunctionAddr( Ntdll, H_FUNC_LDRGETPROCEDUREADDRESS );
+                }
+
                 AnsiString.Length        = StringLengthA( FunctionName );
                 AnsiString.MaximumLength = AnsiString.Length + sizeof( CHAR );
                 AnsiString.Buffer        = FunctionName;
 
-                if ( ! NT_SUCCESS( Instance->Win32.LdrGetProcedureAddress( Module, &AnsiString, 0, &FunctionAddr ) ) ) {
+                if ( ! LdrGetProcAddr || ! NT_SUCCESS( LdrGetProcAddr( Module, &AnsiString, 0, &FunctionAddr ) ) ) {
                     return NULL;
                 }
             }

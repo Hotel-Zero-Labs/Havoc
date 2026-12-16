@@ -25,6 +25,17 @@ themselves - the whole agent is a few hundred lines of C.
   same hasher as the Demon) so the compiled image stays reflective-loader
   friendly
 
+## Formats
+
+- **Windows Shellcode (the default)**: a flat position independent blob.
+  No loader stub, no pe headers, no relocations, one contiguous region
+  with the entry at offset zero. Everything mutable lives on the heap so
+  the blob itself never has to be written to after init. Map it (rwx for
+  init) and start a thread at its base. `make` builds it.
+- **Windows Dll / sRDI `.bin`**: the dll format for LoadLibrary use, or
+  the kaynldr stub + dll layout via `make srdi` for flows that expect a
+  demon style `.bin`.
+
 ## What it deliberately does not do
 
 - No sleep obfuscation. The park is a plain
@@ -62,18 +73,31 @@ Adding a capability is three small steps:
 
    The task body arrives decrypted, parse it with the `ParserGetX` calls.
    Answer with `PackageAddX` calls and `PackageTransmit`.
-3. Register it in the `WraithCommands` table in `src/core/Command.c`:
+3. Register it in `CommandsInit` in `src/core/Command.c`:
 
-       COMMAND_ENTRY WraithCommands[] = {
-               { .ID = DEMON_COMMAND_JOB, .Function = CommandJob },
-               ...
-       };
+       WraithCommands[ i ].ID       = DEMON_COMMAND_JOB;
+       WraithCommands[ i ].Function = CommandJob;
+       i++;
+
+   The table gets filled at runtime. A static initializer would bake
+   absolute function pointers into the image which breaks the flat pic
+   build - the make fails the audit if you try.
 
 If you need new apis, add the djb2 hash to `include/common/Defines.h`
 (generate with `scripts/hash_func.py`), add the prototype to the table in
 `include/Wraith.h` and resolve it in `WraithInit`. Modules that are not
 always mapped get pulled in with `LdrModuleLoad` - the name is built on
 the stack, never a static string.
+
+Two rules to keep the flat blob buildable:
+
+- no cross translation unit data. mingw routes every extern data access
+  through a `.refptr` slot that needs a base relocation at load time.
+  That is why the instance pointer is reached through `WraithInstanceGet`
+  instead of a plain extern.
+- no writable globals besides the ones the entry initializes. the config
+  blob stays read only and gets parsed from a heap copy, the instance
+  lives on the heap.
 
 ## Wire notes (gotchas that cost an evening once)
 

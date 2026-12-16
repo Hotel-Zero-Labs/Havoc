@@ -140,7 +140,13 @@ typedef struct _INSTANCE
 
 } INSTANCE, *PINSTANCE;
 
-extern PINSTANCE Instance;
+/* the instance pointer is reached through a getter on purpose. a plain
+ * extern makes mingw route every access through a .refptr slot which
+ * needs a base relocation at load time. that kills the flat pic build
+ * where nothing applies relocations */
+PINSTANCE WraithInstanceGet( VOID );
+
+#define Instance ( WraithInstanceGet() )
 
 /* core */
 VOID WraithMain( PVOID ModuleInst, PVOID Reserved );

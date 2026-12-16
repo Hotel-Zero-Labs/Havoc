@@ -22,6 +22,8 @@ typedef struct _COMMAND_ENTRY {
 
 VOID CommandDispatcher( VOID );
 
+VOID CommandsInit( VOID );
+
 VOID CommandCheckin( PPARSER Parser );
 VOID CommandSleep( PPARSER Parser );
 VOID CommandExit( PPARSER Parser );

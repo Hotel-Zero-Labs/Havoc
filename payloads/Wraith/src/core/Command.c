@@ -5,15 +5,33 @@
  *  matching the command id. every id that is not in here gets skipped
  *  which is exactly what we want: the wraith has no capabilities.
  *
+ *  filled at runtime by CommandsInit. a static initializer would bake
+ *  absolute function pointers into the image which kills the flat pic
+ *  build.
+ *
  *  to add one: implement the handler, give it an id that the teamserver
- *  knows (see pkg/agent/commands.go) and add it to this table.
+ *  knows (see pkg/agent/commands.go) and register it in CommandsInit.
  */
-COMMAND_ENTRY WraithCommands[] = {
-        { .ID = DEMON_COMMAND_CHECKIN,  .Function = CommandCheckin },
-        { .ID = DEMON_COMMAND_SLEEP,    .Function = CommandSleep   },
-        { .ID = DEMON_EXIT,             .Function = CommandExit    },
-        { .ID = 0,                      .Function = NULL          },
-};
+SEC_DATA COMMAND_ENTRY WraithCommands[ 16 ] = { 0 };
+
+VOID CommandsInit( VOID )
+{
+    UINT32 i = 0;
+
+    WraithCommands[ i ].ID       = DEMON_COMMAND_CHECKIN;
+    WraithCommands[ i ].Function = CommandCheckin;
+    i++;
+
+    WraithCommands[ i ].ID       = DEMON_COMMAND_SLEEP;
+    WraithCommands[ i ].Function = CommandSleep;
+    i++;
+
+    WraithCommands[ i ].ID       = DEMON_EXIT;
+    WraithCommands[ i ].Function = CommandExit;
+    i++;
+
+    /* the rest stays zero. the NULL function is the end marker */
+}
 
 VOID CommandDispatcher( VOID )
 {
