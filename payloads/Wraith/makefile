@@ -6,6 +6,10 @@ MAKEFLAGS += -s
 export TMP
 export TEMP
 
+# python3 on linux. the windows py launcher works too, just pass
+# PYTHON="py -3.12" on the make command line there
+PYTHON    ?= python3
+
 CC        ?= x86_64-w64-mingw32-gcc
 # no -fPIC on purpose: on x64 pe the default codegen is already fully
 # rip relative and -fPIC only adds .refptr indirection slots for the
@@ -62,7 +66,7 @@ Build/wraith.x64.pic.exe: $(OBJS) Build/Entry.o | Build
 	objdump -r $(filter-out Build/MainDll.o,$(OBJS)) Build/Entry.o | grep -E "R_X86_64_(64|32)" && { echo "absolute relocations - not pic"; exit 1; } || true
 
 Build/wraith.x64.pic.bin: Build/wraith.x64.pic.exe | Build
-	py -3.12 scripts/extract_blob.py $< $@
+	$(PYTHON) scripts/extract_blob.py $< $@
 
 # the srdi variant: kaynldr stub + dll. for flows that expect a demon
 # style .bin
@@ -75,7 +79,7 @@ Build/wraith.x64.bin: Build/wraith.x64.dll | Build
 	cat ../Shellcode.x64.bin Build/wraith.x64.dll > $@
 	# kaynldr probes a false mz inside its own stub. the probe lands ~0x4c90
 	# into the blob so pad the bin to keep it in bounds. see the builder.
-	py -3.12 -c "import sys; d=open('Build/wraith.x64.bin','ab'); d.write(b'\x00' * max(0, 0x5000 - __import__('os').path.getsize('Build/wraith.x64.bin'))); d.close()"
+	$(PYTHON) -c "import sys; d=open('Build/wraith.x64.bin','ab'); d.write(b'\x00' * max(0, 0x5000 - __import__('os').path.getsize('Build/wraith.x64.bin'))); d.close()"
 
 clean:
 	rm -rf Build
