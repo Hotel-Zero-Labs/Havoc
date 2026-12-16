@@ -167,6 +167,7 @@ auto Payload::retranslateUi() -> void
     ComboArch->addItem( "x86" );
 
     ComboAgentType->addItem( "Demon" );
+    ComboAgentType->addItem( "Wraith" );
 
     for ( auto& Agents : HavocX::Teamserver.ServiceAgents )
         ComboAgentType->addItem( Agents.Name );
@@ -350,6 +351,27 @@ auto Payload::CtxAgentPayloadChange( const QString& AgentType ) -> void
             ComboFormat->addItem( "Windows Dll" );
             ComboFormat->addItem( "Windows Shellcode" );
             ComboFormat->addItem( "Windows Service Exe" );
+
+            ComboArch->clear();
+            ComboArch->addItem( "x64" );
+            ComboArch->addItem( "x86" );
+        }
+        else if ( AgentType.compare( "Wraith" ) == 0 )
+        {
+            // minimal pic agent. no injection, no obf options. everything
+            // the wraith needs besides this comes from the listener config
+            auto WraithConfig = QJsonDocument::fromJson(
+                "{"
+                "\"Sleep\": \"30\","
+                "\"Jitter\": \"10\""
+                "}"
+            );
+
+            AddConfigFromJson( WraithConfig );
+
+            ComboFormat->clear();
+            ComboFormat->addItem( "Windows Shellcode" );
+            ComboFormat->addItem( "Windows Dll" );
 
             ComboArch->clear();
             ComboArch->addItem( "x64" );
