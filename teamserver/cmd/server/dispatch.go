@@ -924,6 +924,86 @@ func (t *Teamserver) DispatchEvent(pk packager.Package) {
 						}
 					}
 				}()
+			} else if AgentType == "Wraith" {
+				go func() {
+					var ConfigMap = make(map[string]any)
+
+					err := json.Unmarshal([]byte(Config), &ConfigMap)
+					if err != nil {
+						logger.Error("Failed to Unmarshal json to object: " + err.Error())
+						return
+					}
+
+					var PayloadBuilder = builder.NewWraithBuilder(builder.BuilderConfig{
+						Compiler64: t.Settings.Compiler64,
+						Compiler86: t.Settings.Compiler32,
+						Nasm:       t.Settings.Nasm,
+						DebugDev:   t.Flags.Server.DebugDev,
+						SendLogs:   t.Flags.Server.SendLogs,
+					})
+
+					PayloadBuilder.ClientId = ClientID
+
+					if PayloadBuilder.ClientId == "" {
+						logger.Error("Couldn't find the Client")
+						return
+					}
+
+					PayloadBuilder.SendConsoleMessage = SendConsoleMsg
+
+					err = PayloadBuilder.SetConfig(Config)
+					if err != nil {
+						return
+					}
+
+					if Arch == "x64" {
+						PayloadBuilder.SetArch(builder.ARCHITECTURE_X64)
+					} else {
+						PayloadBuilder.SetArch(builder.ARCHITECTURE_X86)
+					}
+
+					var Ext string
+					if Arch == "x64" {
+						Ext = ".x64"
+					} else {
+						Ext = ".x86"
+					}
+
+					if Format == "Windows Dll" {
+						PayloadBuilder.SetFormat(builder.FILETYPE_WINDOWS_DLL)
+						Ext += ".dll"
+					} else if Format == "Windows Shellcode" {
+						PayloadBuilder.SetFormat(builder.FILETYPE_WINDOWS_RAW_BINARY)
+						Ext += ".bin"
+					} else {
+						SendConsoleMsg("Error", "the wraith only supports the dll and raw shellcode formats")
+						return
+					}
+
+					for i := 0; i < len(t.Listeners); i++ {
+						if t.Listeners[i].Name == ListenerName {
+							PayloadBuilder.SetListener(t.Listeners[i].Type, t.Listeners[i].Config)
+						}
+					}
+
+					PayloadBuilder.SetExtension(Ext)
+
+					if t.Profile.Config.Demon != nil && t.Profile.Config.Demon.Binary != nil {
+						PayloadBuilder.SetPatchConfig(t.Profile.Config.Demon.Binary)
+					}
+
+					if PayloadBuilder.Build() {
+						pal := PayloadBuilder.GetPayloadBytes()
+						if len(pal) > 0 {
+							err := t.SendEvent(PayloadBuilder.ClientId, events.Gate.SendStageless("wraith"+Ext, pal))
+							if err != nil {
+								logger.Error("Error while sending event: " + err.Error())
+								return
+							}
+							PayloadBuilder.DeletePayload()
+						}
+					}
+				}()
 			} else {
 				// send to Services
 				for _, Agent := range t.Service.Agents {

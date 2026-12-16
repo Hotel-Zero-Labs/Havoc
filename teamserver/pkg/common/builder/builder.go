@@ -80,6 +80,9 @@ type Builder struct {
 	sourcePath  string
 	silent      bool
 
+	payloadName string
+	mainSource  string
+
 	Payloads []string
 
 	FilesCreated []string
@@ -142,6 +145,8 @@ func NewBuilder(config BuilderConfig) *Builder {
 	var builder = new(Builder)
 
 	builder.sourcePath = utils.GetTeamserverPath() + "/" + PayloadDir + "/Demon"
+	builder.payloadName = PayloadName
+	builder.mainSource = "src/Demon.c"
 	builder.config.Arch = ARCHITECTURE_X64
 
 	builder.compilerOptions.SourceDirs = []string{
@@ -228,7 +233,7 @@ func (b *Builder) Build() bool {
 	}
 
 	if b.outputPath == "" && b.FileExtenstion != "" {
-		b.SetOutputPath(b.CompileDir + PayloadName + b.FileExtenstion)
+		b.SetOutputPath(b.CompileDir + b.payloadName + b.FileExtenstion)
 	}
 
 	if b.config.ListenerType == handlers.LISTENER_EXTERNAL {
@@ -338,7 +343,7 @@ func (b *Builder) Build() bool {
 			}
 		}
 	}
-	CompileCommand += "src/Demon.c "
+	CompileCommand += b.mainSource + " "
 
 	// add include directories
 	for _, dir := range b.compilerOptions.IncludeDirs {
@@ -388,7 +393,7 @@ func (b *Builder) Build() bool {
 	case FILETYPE_WINDOWS_RAW_BINARY:
 		logger.Debug("Compile dll and prepend shellcode to it.")
 
-		DllPayload := NewBuilder(b.compilerOptions.Config)
+		DllPayload := b.newPayloadBuilder(b.compilerOptions.Config)
 		DllPayload.SetSilent(true)
 		DllPayload.ClientId = b.ClientId
 		DllPayload.SendConsoleMessage = b.SendConsoleMessage
@@ -569,6 +574,11 @@ func (b *Builder) Patch(ByteArray []byte) []byte {
 }
 
 func (b *Builder) PatchConfig() ([]byte, error) {
+
+	if b.payloadName == "wraith" {
+		return b.WraithPatchConfig()
+	}
+
 	var (
 		DemonConfig        = packer.NewPacker(nil, nil)
 		ConfigSleep        int
