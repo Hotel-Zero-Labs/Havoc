@@ -149,7 +149,7 @@ PINSTANCE WraithInstanceGet( VOID );
 #define Instance ( WraithInstanceGet() )
 
 /* core */
-VOID WraithMain( PVOID ModuleInst, PVOID Reserved );
+VOID WraithMain( PVOID ModuleInst, UINT64 DataOffset, UINT64 DataLength );
 VOID WraithInit( PVOID ModuleInst );
 VOID WraithMetaData( PPACKAGE* MetaData, BOOL Header );
 VOID WraithRoutine( );

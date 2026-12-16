@@ -110,3 +110,6 @@ Two rules to keep the flat blob buildable:
 - `GetProcessMitigationPolicy` style apis missing from the mingw headers
   need hand written prototypes in the Win32 table - the `WIN_FUNC` macro
   is `__typeof__` based and fails for anything the headers don't declare.
+
+
+github.com/Hotel-Zero

@@ -41,6 +41,7 @@
 
 /* kernel32 */
 #define H_FUNC_LOCALALLOC              0x72073b5b
+#define H_FUNC_VIRTUALPROTECT          0xe857500d
 #define H_FUNC_LOCALREALLOC            0x1c44e892
 #define H_FUNC_LOCALFREE               0x32030e92
 #define H_FUNC_GETCOMPUTERNAMEEXA      0xec725c53
