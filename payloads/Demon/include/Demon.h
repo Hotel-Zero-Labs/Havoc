@@ -74,6 +74,7 @@ typedef struct
         DWORD TxtSize;
         DWORD AgentID;
         BOOL  Connected;
+        BOOL  CetArmed;
         DWORD PID;
         DWORD TID;
         DWORD PPID;
@@ -277,6 +278,8 @@ typedef struct
         WIN_FUNC( AttachConsole )
         WIN_FUNC( WriteConsoleA )
         HGLOBAL ( *GlobalFree ) ( HGLOBAL );
+        /* not in the mingw headers yet */
+        BOOL ( *GetProcessMitigationPolicy ) ( HANDLE, ULONG, PVOID, SIZE_T );
 
         /* WinHttp.dll */
         WIN_FUNC( WinHttpOpen )

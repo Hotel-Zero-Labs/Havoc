@@ -261,7 +261,10 @@ BOOL CoffeeExecuteFunction( PCOFFEE Coffee, PCHAR Function, PVOID Argument, SIZE
     ULONG Protection     = 0;
     ULONG BitMask        = 0;
 
-    if ( Instance->Config.Implant.CoffeeVeh )
+    /* the VEH debugger recovers a crashed BOF by rewriting the exception
+     * context. another forged context -> shadow stack fastfail on CET enabled
+     * hosts. a crashing BOF kills the process either way */
+    if ( Instance->Config.Implant.CoffeeVeh && ! Instance->Session.CetArmed )
     {
         PUTS( "Register VEH handler..." )
         // Add Veh Debugger in case that our BOF crashes etc.

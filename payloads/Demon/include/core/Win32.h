@@ -228,6 +228,10 @@ BOOL BypassPatchAMSI(
     VOID
 );
 
+BOOL IsCetArmed(
+    VOID
+);
+
 ULONG RandomNumber32(
     VOID
 );

@@ -113,6 +113,7 @@
 #define H_FUNC_WAITFORSINGLEOBJECTEX                 0x512e1b97
 #define H_FUNC_VIRTUALPROTECT                        0xe857500d
 #define H_FUNC_GETMODULEHANDLEA                      0xd908e1d8
+#define H_FUNC_GETPROCESSMITIGATIONPOLICY            0x466229a9
 #define H_FUNC_GETPROCADDRESS                        0xdecfc1bf
 #define H_FUNC_GETCURRENTDIRECTORYW                  0x3d54a9f4
 #define H_FUNC_FINDFIRSTFILEW                        0xf67b31a5

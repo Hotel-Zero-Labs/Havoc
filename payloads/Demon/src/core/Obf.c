@@ -729,6 +729,16 @@ VOID SleepObf(
         Technique = 0;
     }
 
+    /* the sleep obf techniques hijack threads and forge contexts to do their
+     * thing. planted return addresses don't survive the shadow stack
+     * validation on CET enabled hosts and take the whole process down.
+     * use the default park instead. it's also the shape an injected hook
+     * engine expects to see so the masking can do it's job */
+    if ( Instance->Session.CetArmed && Technique != SLEEPOBF_NO_OBF ) {
+        PRINTF( "Can't sleep obf. Shadow stack enabled\n" )
+        Technique = SLEEPOBF_NO_OBF;
+    }
+
     switch ( Technique )
     {
         case SLEEPOBF_FOLIAGE: {

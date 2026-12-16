@@ -3462,6 +3462,18 @@ VOID CommandExit( PPARSER Parser )
 
 #if _WIN64
 
+    /* the rop'd exit frees the image through a forged NtContinue context.
+     * the planted return address fails the shadow stack validation on CET
+     * enabled hosts before the image even gets freed. same as on x86:
+     * skip the cleanup and just exit */
+    if ( Instance->Session.CetArmed )
+    {
+        if ( ExitMethod == 2 )
+            Instance->Win32.RtlExitUserProcess( STATUS_SUCCESS );
+
+        Instance->Win32.RtlExitUserThread( STATUS_SUCCESS );
+    }
+
     /* NOTE:
      *      Credit goes to Austin (@ilove2pwn_) for sharing this code with me.
      * TODO:

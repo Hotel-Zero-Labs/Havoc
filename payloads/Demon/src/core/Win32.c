@@ -927,6 +927,39 @@ BOOL ReadLocalFile(
 
 /* Patch AMSI
  * TODO: remove this and replace it with hardware breakpoints */
+/*!
+ * @brief
+ *  checks if the process got user shadow stacks (CET) armed.
+ *  every context forgery based technique (sleep obf, stack spoofing, rop'd
+ *  exits) ends in a shadow stack validation fastfail on those hosts.
+ *
+ * @note
+ *  only the enforcement bits matter. compat bits like
+ *  CetDynamicApisOutOfProcOnly (0x100) get set on hosts where the shadow
+ *  stack is not active at all
+ *
+ * @return
+ *  TRUE if the process runs with user shadow stacks enabled
+ */
+BOOL IsCetArmed(
+    VOID
+) {
+    ULONG Policy = { 0 };
+
+    if ( ! Instance->Win32.GetProcessMitigationPolicy ) {
+        return FALSE;
+    }
+
+    /* ProcessUserShadowStackPolicy. the mingw headers don't know that one yet.
+     * the handle has to be the pseudo handle, a NULL one fails the query */
+    if ( ! Instance->Win32.GetProcessMitigationPolicy( NtCurrentProcess(), 15, &Policy, sizeof( Policy ) ) ) {
+        return FALSE;
+    }
+
+    /* bit 0: EnableUserShadowStack    bit 2: SetContextIpValidation */
+    return ( Policy & ( 1 | 4 ) ) != 0;
+}
+
 BOOL BypassPatchAMSI(
     VOID
 ) {
