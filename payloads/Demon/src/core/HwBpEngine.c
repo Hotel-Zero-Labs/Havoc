@@ -24,13 +24,10 @@ NTSTATUS HwBpEngineInit(
 
     /* check if an engine object has been specified in the function param.
      * if not then check if the callee wants to init the global engine.
-     * tho if the global engine has been already init then abort  */
-    if ( ( ! HwBpEngine && ! HwBpHandler ) && Instance->HwBpEngine ) {
-        return STATUS_INVALID_PARAMETER;
-    }
-
-    if ( Instance->HwBpEngine ) {
-
+     * if the global engine is already up don't allocate a second one and
+     * stack another vectored handler on top of the old one */
+    if ( ! HwBpEngine && Instance->HwBpEngine ) {
+        return STATUS_SUCCESS;
     }
 
     /* since we did not specify an engine let's use the global one */
