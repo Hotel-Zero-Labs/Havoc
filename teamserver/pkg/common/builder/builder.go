@@ -434,6 +434,16 @@ func (b *Builder) Build() bool {
 			}
 
 			Shellcode = append(ShellcodeTemplate, DllPayloadBytes...)
+
+			// kaynldr's mz scan probes a false "MZ" inside its own stub
+			// (offset 0x3ba) and reads a garbage e_lfanew from it. that
+			// probe can land ~0x4c90 bytes into the blob. anything smaller
+			// than that crashes on the read before the scan ever reaches
+			// the payload. pad the blob so the probe stays in bounds.
+			for len(Shellcode) < 0x5000 {
+				Shellcode = append(Shellcode, 0)
+			}
+
 			b.SendConsoleMessage("Info", fmt.Sprintf("shellcode payload [%v bytes]", len(Shellcode)))
 
 			b.preBytes = Shellcode
