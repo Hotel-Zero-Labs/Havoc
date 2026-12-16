@@ -353,10 +353,20 @@ func (b *Builder) WraithBuildRaw() bool {
 // all initialized sections get concatenated in virtual address order
 // with the first section at offset zero. the entry stub is placed first
 // by the .text$0000 section name so the entry point sits at offset zero.
+//
+// the extraction is strict on purpose: base relocations or a real import
+// directory mean something baked a fixed address into the image and the
+// blob would crash anywhere except at the link base. that is a build
+// failure, not a warning. an import directory that only contains the
+// empty descriptor table the linker synthesizes is ignored.
 func WraithExtractBlob(Image []byte) ([]byte, error) {
-	var (
-		Sections [][6]any
-	)
+	type SectionT struct {
+		Name           string
+		VirtualAddress uint32
+		VirtualSize    uint32
+		RawSize        uint32
+		PointerToRaw   uint32
+	}
 
 	if len(Image) < 0x40 || Image[0] != 'M' || Image[1] != 'Z' {
 		return nil, errors.New("not a pe image")
@@ -375,10 +385,57 @@ func WraithExtractBlob(Image []byte) ([]byte, error) {
 	EntryRva := binary.LittleEndian.Uint32(Image[OptHeader+16 : OptHeader+20])
 	DataDir := OptHeader + 112
 
+	NumberOfSections := binary.LittleEndian.Uint16(Image[Lfanew+6 : Lfanew+8])
+	SizeOfOptional := binary.LittleEndian.Uint16(Image[Lfanew+20 : Lfanew+22])
+	SectionTable := OptHeader + uint32(SizeOfOptional)
+
+	var Sections []SectionT
+	for i := uint16(0); i < NumberOfSections; i++ {
+		Section := Image[SectionTable+40*uint32(i) : SectionTable+40*(uint32(i)+1)]
+
+		Sections = append(Sections, SectionT{
+			Name:           string(bytes.TrimRight(Section[0:8], "\x00")),
+			VirtualSize:    binary.LittleEndian.Uint32(Section[8:12]),
+			VirtualAddress: binary.LittleEndian.Uint32(Section[12:16]),
+			RawSize:        binary.LittleEndian.Uint32(Section[16:20]),
+			PointerToRaw:   binary.LittleEndian.Uint32(Section[20:24]),
+		})
+	}
+
+	rvaToOffset := func(Rva uint32) int64 {
+		for _, Section := range Sections {
+			if Section.VirtualAddress <= Rva && Rva < Section.VirtualAddress+max(Section.VirtualSize, 0x1000) {
+				return int64(Section.PointerToRaw + (Rva - Section.VirtualAddress))
+			}
+		}
+		return -1
+	}
+
 	ImportRva := binary.LittleEndian.Uint32(Image[DataDir : DataDir+4])
 	ImportSize := binary.LittleEndian.Uint32(Image[DataDir+4 : DataDir+8])
 	if ImportRva != 0 && ImportSize != 0 {
-		return nil, errors.New("the image has an import directory")
+		ImportOff := rvaToOffset(ImportRva)
+		if ImportOff < 0 || ImportOff+20 > int64(len(Image)) {
+			return nil, errors.New("the import directory is not readable")
+		}
+
+		// the first descriptor being all zero means the table only
+		// contains the terminator. the blob never references .idata
+		// anyway so an empty table is fine
+		Descriptor := Image[ImportOff : ImportOff+20]
+		Empty := true
+		for _, B := range Descriptor {
+			if B != 0 {
+				Empty = false
+				break
+			}
+		}
+
+		if !Empty {
+			return nil, errors.New("the image has a real import directory")
+		}
+
+		logger.Debug("wraith pic: empty import table, ignored")
 	}
 
 	RelocRva := binary.LittleEndian.Uint32(Image[DataDir+8*5 : DataDir+8*5+4])
@@ -387,33 +444,15 @@ func WraithExtractBlob(Image []byte) ([]byte, error) {
 		return nil, errors.New("the image has base relocations. it is not position independent")
 	}
 
-	NumberOfSections := binary.LittleEndian.Uint16(Image[Lfanew+6 : Lfanew+8])
-	SizeOfOptional := binary.LittleEndian.Uint16(Image[Lfanew+20 : Lfanew+22])
-	SectionTable := OptHeader + uint32(SizeOfOptional)
-
-	for i := uint16(0); i < NumberOfSections; i++ {
-		Section := Image[SectionTable+40*uint32(i) : SectionTable+40*(uint32(i)+1)]
-
-		Name := string(bytes.TrimRight(Section[0:8], "\x00"))
-		VirtualSize := binary.LittleEndian.Uint32(Section[8:12])
-		VirtualAddress := binary.LittleEndian.Uint32(Section[12:16])
-		RawSize := binary.LittleEndian.Uint32(Section[16:20])
-		PointerToRaw := binary.LittleEndian.Uint32(Section[20:24])
-
-		Sections = append(Sections, [6]any{Name, VirtualAddress, VirtualSize, RawSize, PointerToRaw, Section})
-	}
-
 	// link time only sections never make it into the blob
 	Skip := map[string]bool{
 		".reloc": true, ".idata": true, ".edata": true,
 		".pdata": true, ".xdata": true, ".rsrc": true, ".debug": true,
 	}
 
-	var Keep [][6]any
+	var Keep []SectionT
 	for _, Section := range Sections {
-		Name := Section[0].(string)
-		RawSize := Section[3].(uint32)
-		if !Skip[Name] && RawSize > 0 {
+		if !Skip[Section.Name] && Section.RawSize > 0 {
 			Keep = append(Keep, Section)
 		}
 	}
@@ -424,10 +463,10 @@ func WraithExtractBlob(Image []byte) ([]byte, error) {
 
 	// lowest virtual address first
 	sort.Slice(Keep, func(i, j int) bool {
-		return Keep[i][1].(uint32) < Keep[j][1].(uint32)
+		return Keep[i].VirtualAddress < Keep[j].VirtualAddress
 	})
 
-	FirstVa := Keep[0][1].(uint32)
+	FirstVa := Keep[0].VirtualAddress
 	if EntryRva != FirstVa {
 		return nil, errors.New("the entry point is not at the start of the blob")
 	}
@@ -436,14 +475,10 @@ func WraithExtractBlob(Image []byte) ([]byte, error) {
 	Current := FirstVa
 
 	for _, Section := range Keep {
-		VirtualAddress := Section[1].(uint32)
-		RawSize := Section[3].(uint32)
-		PointerToRaw := Section[4].(uint32)
-
 		// pad the gap so the rvas line up inside the blob
-		Blob = append(Blob, make([]byte, VirtualAddress-Current)...)
-		Blob = append(Blob, Image[PointerToRaw:PointerToRaw+RawSize]...)
-		Current = VirtualAddress + RawSize
+		Blob = append(Blob, make([]byte, Section.VirtualAddress-Current)...)
+		Blob = append(Blob, Image[Section.PointerToRaw:Section.PointerToRaw+Section.RawSize]...)
+		Current = Section.VirtualAddress + Section.RawSize
 	}
 
 	return Blob, nil

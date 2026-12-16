@@ -96,7 +96,19 @@ def main():
 
     import_rva, import_sz = struct.unpack("<II", data[dd:dd + 8])
     if import_rva and import_sz:
-        fail("image has an import directory")
+        # a set import directory is fine as long as the descriptor table
+        # is the empty one the linker synthesizes. the blob never
+        # references .idata anyway. a real descriptor means something
+        # pulled a crt import in and that is a build failure
+        ioff = rva2off(import_rva)
+        if ioff is None:
+            fail("import directory at rva 0x%x is not inside a section" % import_rva)
+
+        descriptor = data[ioff:ioff + 20]
+        if len(descriptor) < 20 or any(descriptor):
+            fail("image has a real import directory")
+
+        print("[extract] note: empty import table, ignored")
 
     # drop link time only sections. everything else lands in the blob
     skip = {".reloc", ".idata", ".edata", ".pdata", ".xdata", ".rsrc", ".debug"}
