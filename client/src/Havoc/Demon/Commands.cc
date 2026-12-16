@@ -569,13 +569,14 @@ std::vector<DemonCommands::Command_t> DemonCommands::DemonCommandList = {
                 },
                 {
                     .CommandString  = "implant.sleep-obf.technique",
-                    .Description    = "set custom thread start addr at sleep obfuscation",
-                    .Usage          = R"([0/1/2])",
+                    .Description    = "sleep obfuscation technique to use",
+                    .Usage          = R"([0/1/2/3])",
                     .Example        = "1",
                     .Options        = {
                         "0  => WaitForSingleObjectEx (No Obfuscation. simple sleep)",
-                        "1  => Foliage (by @ilove2pwn_)",
-                        "2  => Ekko (by @C5pider, @peterwintrsmith and @modexpblog)",
+                        "1  => Ekko (by @C5pider, @peterwintrsmith and @modexpblog)",
+                        "2  => Zilean (by @RtlTyler)",
+                        "3  => Foliage (by @ilove2pwn_)",
                     },
                 },
                 {
