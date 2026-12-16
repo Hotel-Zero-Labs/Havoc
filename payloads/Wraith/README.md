@@ -29,9 +29,15 @@ themselves - the whole agent is a few hundred lines of C.
 
 - **Windows Shellcode (the default)**: a flat position independent blob.
   No loader stub, no pe headers, no relocations, one contiguous region
-  with the entry at offset zero. Everything mutable lives on the heap so
-  the blob itself never has to be written to after init. Map it (rwx for
-  init) and start a thread at its base. `make` builds it.
+  with the entry at offset zero. Map it read + execute and start a thread
+  at its base - that is all it needs. The few writes the init does into
+  the image itself (the instance pointer and the command table) sit in
+  the data span the extractor bakes into the entry stub: the agent turns
+  those pages readwrite via a peb resolved VirtualProtect, runs its init
+  and restores the original protection. No page holding code ever gets a
+  writable protection, and nothing stays writable after init. A loader
+  that only gives read + execute works, one that hands over rwx works
+  too. `make` builds it.
 - **Windows Dll / sRDI `.bin`**: the dll format for LoadLibrary use, or
   the kaynldr stub + dll layout via `make srdi` for flows that expect a
   demon style `.bin`.
@@ -110,6 +116,3 @@ Two rules to keep the flat blob buildable:
 - `GetProcessMitigationPolicy` style apis missing from the mingw headers
   need hand written prototypes in the Win32 table - the `WIN_FUNC` macro
   is `__typeof__` based and fails for anything the headers don't declare.
-
-
-github.com/Hotel-Zero
